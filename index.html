@@ -1,1 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web3 Casino dApp</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&display=swap');
 
+        /* Game-specific styles */
+        #casino-container {
+            font-family: 'Courier Prime', monospace;
+        }
+        .narration-log::-webkit-scrollbar {
+            width: 8px;
+        }
+        .narration-log::-webkit-scrollbar-track {
+            background: #2c3e50;
+        }
+        .narration-log::-webkit-scrollbar-thumb {
+            background-color: #888;
+            border-radius: 4px;
+        }
+        .tab-active {
+            color: #ffffff;
+            border-bottom: 2px solid #ffffff;
+        }
+        .tab-inactive {
+            color: #9ca3af; /* gray-400 */
+        }
+        #commandInput::placeholder {
+            color: #9ca3af;
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-4xl mx-auto bg-gray-800 rounded-2xl shadow-lg p-8 border border-gray-700 transition-all duration-500">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-bold text-cyan-400">Web3 Casino Suite</h1>
+            <p id="subHeaderText" class="text-gray-400 mt-2">Pay a one-time fee of 0.001 AVAX to enter the casino for this session.</p>
+        </div>
+
+        <div id="paymentView">
+            <div id="connectView" class="text-center">
+                 <button id="connectButton" class="w-full max-w-xs mx-auto bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 px-4 rounded-lg transition duration-300 ease-in-out transform hover:scale-105">
+                    Connect Wallet
+                </button>
+            </div>
+            <div id="payView" class="hidden text-center">
+                <p class="text-sm text-gray-500 mb-2">Connected: <span id="accountAddress" class="font-mono text-cyan-300"></span></p>
+                <button id="payButton" class="w-full max-w-xs mx-auto bg-cyan-500 hover:bg-cyan-600 text-white font-bold py-3 px-4 rounded-lg transition duration-300 ease-in-out transform hover:scale-105 disabled:bg-gray-600 disabled:cursor-not-allowed disabled:transform-none">
+                    Pay 0.001 AVAX to Enter
+                </button>
+            </div>
+        </div>
+
+        <div id="analyzerView" class="hidden">
+            <div id="casino-container" class="w-full max-w-4xl h-[90vh] max-h-[700px] bg-[#141414] rounded-lg shadow-2xl p-4 flex flex-col">
+                <header class="flex flex-col sm:flex-row justify-between items-center pb-2 border-b border-gray-600">
+                    <div id="tabs" class="flex space-x-4 sm:space-x-6 text-sm sm:text-base font-bold">
+                        <button data-game="poker" class="tab-inactive py-2 px-1">F1: 3-Card Poker</button>
+                        <button data-game="blackjack" class="tab-active py-2 px-1">F2: Blackjack</button>
+                        <button data-game="slots" class="tab-inactive py-2 px-1">F3: Slots</button>
+                        <button data-game="roulette" class="tab-inactive py-2 px-1">F4: Roulette</button>
+                    </div>
+                    <div id="info-panel" class="text-xs sm:text-sm text-right mt-2 sm:mt-0 whitespace-nowrap">
+                        <div>Money: <span id="money">$5000</span></div>
+                        <div>Wins: <span id="wins">0</span> | Losses: <span id="losses">0</span></div>
+                    </div>
+                </header>
+
+                <main id="narration-log" class="narration-log flex-grow my-4 bg-[#202020] rounded p-4 overflow-y-auto flex flex-col-reverse">
+                    </main>
+
+                <footer class="flex items-center space-x-2 bg-[#202020] p-3 rounded">
+                    <label for="commandInput" class="text-green-400 font-bold">&gt;</label>
+                    <input type="text" id="commandInput" class="flex-grow bg-transparent border-none focus:ring-0 text-white" placeholder="Type a command...">
+                     <div class="flex items-center space-x-2 text-xs">
+                        <label for="narratorToggle" class="cursor-pointer">Narrator</label>
+                        <input type="checkbox" id="narratorToggle" class="form-checkbox h-4 w-4 bg-gray-700 border-gray-500 text-green-500 focus:ring-green-500" checked>
+                    </div>
+                </footer>
+            </div>
+            </div>
+        
+        <div id="statusMessage" class="mt-6 text-center text-sm min-h-[20px]"></div>
+
+    </div>
+
+    <script>
+        // --- Configuration ---
+        // Your public wallet address to receive payments.
+        const recipientAddress = "0x43CAF8c948235Ed5e08608D5A7642910E3f82Fb9"; 
+        const fujiChainId = '0xa869';
+        const serviceCostHex = '0x38D7EA4C68000'; // 0.001 AVAX in hex
+
+        // --- DOM Elements ---
+        const connectButton = document.getElementById('connectButton');
+        const payButton = document.getElementById('payButton');
+        const connectView = document.getElementById('connectView');
+        const payView = document.getElementById('payView');
+        const paymentView = document.getElementById('paymentView');
+        const analyzerView = document.getElementById('analyzerView');
+        const accountAddressEl = document.getElementById('accountAddress');
+        const statusMessage = document.getElementById('statusMessage');
+        const subHeaderText = document.getElementById('subHeaderText');
+        
+        let currentAccount = null;
+
+        // --- Event Listeners ---
+        connectButton.addEventListener('click', connectWallet);
+        payButton.addEventListener('click', makePayment);
+
+        // --- Core Functions ---
+
+        async function connectWallet() {
+            if (typeof window.ethereum === 'undefined') {
+                return updateStatus('MetaMask is not installed. Please install it.', true);
+            }
+            try {
+                updateStatus('Connecting wallet...', false);
+                const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+                handleAccountsChanged(accounts);
+                await checkAndSwitchNetwork();
+            } catch (error) {
+                updateStatus(`Connection failed: ${error.message}`, true);
+            }
+        }
+        
+        function handleAccountsChanged(accounts) {
+            if (accounts.length === 0) {
+                currentAccount = null;
+                showView('connect');
+            } else if (accounts[0] !== currentAccount) {
+                currentAccount = accounts[0];
+                const addr = currentAccount;
+                accountAddressEl.textContent = `${addr.substring(0, 6)}...${addr.substring(addr.length - 4)}`;
+                showView('pay');
+                updateStatus('Wallet connected. Ready to play.', false);
+            }
+        }
+        
+        if (typeof window.ethereum !== 'undefined') {
+            window.ethereum.on('accountsChanged', handleAccountsChanged);
+        }
+
+        async function checkAndSwitchNetwork() {
+            const chainId = await window.ethereum.request({ method: 'eth_chainId' });
+            if (chainId !== fujiChainId) {
+                updateStatus('Please switch to Fuji Testnet.', true);
+                try {
+                    await window.ethereum.request({
+                        method: 'wallet_switchEthereumChain',
+                        params: [{ chainId: fujiChainId }],
+                    });
+                } catch (switchError) {
+                    updateStatus(`Failed to switch network.`, true);
+                }
+            }
+        }
+        
+        async function makePayment() {
+            if (!currentAccount) return updateStatus('Please connect wallet first.', true);
+            
+            setLoadingState(true);
+
+            try {
+                const txParams = {
+                    from: currentAccount,
+                    to: recipientAddress,
+                    value: serviceCostHex,
+                };
+
+                updateStatus('Please confirm transaction in MetaMask...', false);
+                const txHash = await window.ethereum.request({
+                    method: 'eth_sendTransaction',
+                    params: [txParams],
+                });
+
+                updateStatus(`Transaction sent. Waiting for confirmation... <a href="https://testnet.snowtrace.io/tx/${txHash}" target="_blank" class="text-cyan-400 underline">View</a>`, false);
+                
+                const receipt = await waitForTransaction(txHash);
+
+                if (receipt.status === '0x1') {
+                    // SUCCESS!
+                    updateStatus('Payment confirmed! Welcome to the casino.', false, 3000);
+                    sessionStorage.setItem('isUnlocked', 'true');
+                    showAnalyzer();
+                } else {
+                    updateStatus(`Transaction failed. <a href="https://testnet.snowtrace.io/tx/${txHash}" target="_blank" class="text-cyan-400 underline">Details</a>`, true);
+                }
+
+            } catch (error) {
+                if (error.code === 4001) {
+                    updateStatus('Transaction rejected by user.', true);
+                } else {
+                    updateStatus(`Error: ${error.message}`, true);
+                }
+            } finally {
+                setLoadingState(false);
+            }
+        }
+
+        function waitForTransaction(txHash) {
+            return new Promise((resolve, reject) => {
+                const interval = setInterval(async () => {
+                    try {
+                        const receipt = await window.ethereum.request({
+                            method: 'eth_getTransactionReceipt',
+                            params: [txHash],
+                        });
+                        if (receipt) {
+                            clearInterval(interval);
+                            resolve(receipt);
+                        }
+                    } catch (error) {
+                        console.error("Error fetching receipt:", error);
+                        clearInterval(interval);
+                        reject(error);
+                    }
+                }, 2000);
+            });
+        }
+
+        function showAnalyzer() {
+            paymentView.classList.add('hidden');
+            analyzerView.classList.remove('hidden');
+            subHeaderText.textContent = "Good luck! Type 'help' in the terminal below to see game commands.";
+            statusMessage.innerHTML = '';
+        }
+
+        // --- Helper & UI Functions ---
+
+        function showView(viewName) {
+            connectView.classList.toggle('hidden', viewName !== 'connect');
+            payView.classList.toggle('hidden', viewName !== 'pay');
+        }
+        
+        function updateStatus(message, isError, clearAfterMs) {
+            statusMessage.innerHTML = message;
+            statusMessage.className = `mt-6 text-center text-sm min-h-[20px] ${isError ? 'text-red-400' : 'text-gray-400'}`;
+            if (clearAfterMs) {
+                setTimeout(() => statusMessage.innerHTML = '', clearAfterMs);
+            }
+        }
+        
+        function setLoadingState(isLoading) {
+             payButton.disabled = isLoading;
+             if (isLoading) {
+                payButton.innerHTML = `<svg class="animate-spin h-5 w-5 mr-3 inline-block" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>Processing...`;
+            } else {
+                payButton.textContent = 'Pay 0.001 AVAX to Enter';
+            }
+        }
+
+        async function init() {
+            if (sessionStorage.getItem('isUnlocked') === 'true') {
+                showAnalyzer();
+            } else if (typeof window.ethereum !== 'undefined') {
+                try {
+                    const accounts = await window.ethereum.request({ method: 'eth_accounts' });
+                    if (accounts.length > 0) {
+                        handleAccountsChanged(accounts);
+                        await checkAndSwitchNetwork();
+                    }
+                } catch (e) {
+                     console.error("Could not fetch accounts on init:", e);
+                }
+            }
+        }
+
+        init();
+    </script>
+    
+    <script>
+        // --- Main Game Logic ---
+
+        const SECURE_RNG = {
+            choice: (arr) => arr[Math.floor(Math.random() * arr.length)],
+            shuffle: (arr) => {
+                for (let i = arr.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [arr[i], arr[j]] = [arr[j], arr[i]];
+                }
+            }
+        };
+
+        const formatCard = (card) => {
+            const [rank, suit] = card;
+            const displayRank = rank === "T" ? "10" : rank;
+            return `${displayRank} of ${suit}`;
+        };
+
+        // --- Game Classes (Converted from Python) ---
+
+        class PokerGame {
+            constructor() {
+                this.gameState = 'BETTING';
+                this.deck = [];
+                this.playerHand = [];
+                this.dealerHand = [];
+                this.anteBet = 0;
+                this.playBet = 0;
+                this.cardRanks = "23456789TJQKA";
+            }
+
+            getInitialNarration() {
+                return ["Welcome to 3-Card Poker.", "Type 'ante <amount>' to start a new hand."];
+            }
+            
+            createDeck() {
+                const suits = ["Hearts", "Diamonds", "Clubs", "Spades"];
+                const ranks = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"];
+                this.deck = [];
+                for (const suit of suits) {
+                    for (const rank of ranks) {
+                        this.deck.push([rank, suit]);
+                    }
+                }
+                SECURE_RNG.shuffle(this.deck);
+            }
+
+            evaluateHand(hand) {
+                const ranksStr = hand.map(c => c[0]);
+                const ranks = ranksStr.map(r => this.cardRanks.indexOf(r)).sort((a, b) => b - a);
+                const suits = hand.map(c => c[1]);
+                
+                const isFlush = new Set(suits).size === 1;
+                const isStraight = (Math.max(...ranks) - Math.min(...ranks) === 2 && new Set(ranks).size === 3) || ranks.toString() === "12,1,0"; // A,2,3 Straight
+
+                const counts = {};
+                ranks.forEach(r => { counts[r] = (counts[r] || 0) + 1; });
+                const vals = Object.values(counts).sort((a, b) => b - a);
+                
+                let scoreRank = 0;
+                if (isStraight && isFlush) scoreRank = 5;
+                else if (vals[0] === 3) scoreRank = 4;
+                else if (isStraight) scoreRank = 3;
+                else if (isFlush) scoreRank = 2;
+                else if (vals[0] === 2) scoreRank = 1;
+                
+                return [scoreRank, ranks];
+            }
+
+            getHandDetails(scoreTuple) {
+                const handRank = scoreTuple[0];
+                const handNames = ["High Card", "Pair", "Flush", "Straight", "Three of a Kind", "Straight Flush"];
+                return handNames[handRank];
+            }
+
+            processCommand(command, casino) {
+                const parts = command.toLowerCase().split(' ');
+                const action = parts[0];
+
+                if (action === 'help') {
+                    casino.addNarration("Commands: 'ante <amount>', 'play', 'fold'");
+                    return;
+                }
+                
+                if (this.gameState === 'HAND_OVER') {
+                    if (action === 'ante') this.gameState = 'BETTING';
+                    else {
+                        casino.addNarration("The hand is over. Type 'ante <amount>' to play again.");
+                        return;
+                    }
+                }
+
+                if (this.gameState === 'BETTING') {
+                    if (action === 'ante' && parts.length > 1 && !isNaN(parts[1])) {
+                        const amount = parseInt(parts[1]);
+                        if (amount > 0 && amount <= casino.playerMoney) {
+                            this.startHand(amount, casino);
+                        } else {
+                            casino.addNarration("Invalid bet amount.");
+                        }
+                    } else {
+                        casino.addNarration("Invalid command. Type 'ante <amount>' to start.");
+                    }
+                } else if (this.gameState === 'ACTION') {
+                    if (action === 'play') this.playHand(casino);
+                    else if (action === 'fold') this.foldHand(casino);
+                    else casino.addNarration("Invalid command. Type 'play' or 'fold'.");
+                }
+            }
+            
+            startHand(amount, casino) {
+                this.anteBet = amount;
+                casino.playerMoney -= this.anteBet;
+                this.createDeck();
+                this.playerHand = [this.deck.pop(), this.deck.pop(), this.deck.pop()];
+                this.dealerHand = [this.deck.pop(), this.deck.pop(), this.deck.pop()];
+                
+                const handStr = this.playerHand.map(formatCard).join(', ');
+                casino.addNarration(`You place an ante of $${this.anteBet}.`);
+                casino.addNarration(`Your hand: ${handStr}`);
+                casino.addNarration("Do you want to 'play' or 'fold'?");
+                this.gameState = 'ACTION';
+            }
+
+            foldHand(casino) {
+                casino.addNarration("You fold. You lose your ante bet.");
+                casino.sessionLosses++;
+                this.gameState = 'HAND_OVER';
+            }
+
+            playHand(casino) {
+                this.playBet = this.anteBet;
+                if (casino.playerMoney < this.playBet) {
+                    casino.addNarration("You don't have enough money to make the play bet.");
+                    return;
+                }
+                casino.playerMoney -= this.playBet;
+                casino.addNarration(`You place a play bet of $${this.playBet}.`);
+                this.determineWinner(casino);
+            }
+            
+            determineWinner(casino) {
+                const player_score = this.evaluateHand(this.playerHand);
+                const dealer_score = this.evaluateHand(this.dealerHand);
+                
+                casino.addNarration(`You have: ${this.playerHand.map(formatCard).join(', ')} (${this.getHandDetails(player_score)})`);
+                casino.addNarration(`Dealer has: ${this.dealerHand.map(formatCard).join(', ')} (${this.getHandDetails(dealer_score)})`);
+                
+                let anteBonus = 0;
+                if (player_score[0] >= 3) { // Straight or better
+                    if (player_score[0] === 5) anteBonus = this.anteBet * 5;
+                    else if (player_score[0] === 4) anteBonus = this.anteBet * 4;
+                    else if (player_score[0] === 3) anteBonus = this.anteBet * 1;
+                }
+                if (anteBonus > 0) {
+                    casino.addNarration(`You win an Ante Bonus of $${anteBonus} for your ${this.getHandDetails(player_score)}!`);
+                    casino.playerMoney += anteBonus;
+                }
+                
+                const dealerQualifies = dealer_score[0] > 0 || dealer_score[1][0] >= this.cardRanks.indexOf('Q');
+                if (!dealerQualifies) {
+                    casino.addNarration("Dealer does not qualify. Your ante bet wins!");
+                    casino.playerMoney += this.anteBet * 2;
+                    casino.playerMoney += this.playBet;
+                    casino.sessionWins++;
+                } else {
+                    casino.addNarration("Dealer qualifies.");
+                    if (player_score > dealer_score) {
+                        casino.addNarration("Your hand is better. You win!");
+                        casino.playerMoney += this.anteBet * 2;
+                        casino.playerMoney += this.playBet * 2;
+                        casino.sessionWins++;
+                    } else if (player_score < dealer_score) {
+                        casino.addNarration("Dealer's hand is better. You lose.");
+                        casino.sessionLosses++;
+                    } else {
+                        casino.addNarration("It's a push. Bets are returned.");
+                        casino.playerMoney += this.anteBet + this.playBet;
+                    }
+                }
+                this.gameState = 'HAND_OVER';
+            }
+        }
+
+        class BlackjackGame {
+            constructor() {
+                this.gameState = 'BETTING';
+                this.deck = [];
+                this.playerHand = [];
+                this.dealerHand = [];
+                this.currentBet = 0;
+            }
+
+            getInitialNarration() {
+                return ["Welcome to Blackjack.", "Type 'bet <amount>' to start a new hand."];
+            }
+
+            createDeck() {
+                const suits = ["Hearts", "Diamonds", "Clubs", "Spades"];
+                const ranks = ["2", "3", "4", "5", "6", "7", "8", "9", "T", "J", "Q", "K", "A"];
+                this.deck = [];
+                for (const suit of suits) {
+                    for (const rank of ranks) {
+                        this.deck.push([rank, suit]);
+                    }
+                }
+                SECURE_RNG.shuffle(this.deck);
+            }
+
+            calculateHandValue(hand) {
+                let total = 0, aceCount = 0;
+                for (const card of hand) {
+                    const rank = card[0];
+                    if (['J', 'Q', 'K', 'T'].includes(rank)) total += 10;
+                    else if (rank === 'A') { aceCount++; total += 11; }
+                    else total += parseInt(rank);
+                }
+                while (total > 21 && aceCount > 0) {
+                    total -= 10;
+                    aceCount--;
+                }
+                return total;
+            }
+
+            processCommand(command, casino) {
+                const parts = command.toLowerCase().split(' ');
+                const action = parts[0];
+
+                if (action === 'help') {
+                    casino.addNarration("Commands: 'bet <amount>', 'hit', 'stand'");
+                    return;
+                }
+
+                if (this.gameState === 'HAND_OVER') {
+                    if (action === 'bet') this.gameState = 'BETTING';
+                    else {
+                        casino.addNarration("The hand is over. Type 'bet <amount>' to play again.");
+                        return;
+                    }
+                }
+
+                if (this.gameState === 'BETTING') {
+                    if (action === 'bet' && parts.length > 1 && !isNaN(parts[1])) {
+                        const amount = parseInt(parts[1]);
+                        if (amount > 0 && amount <= casino.playerMoney) {
+                            casino.playerMoney -= amount;
+                            this.currentBet = amount;
+                            this.startHand(casino);
+                        } else {
+                            casino.addNarration("Invalid bet amount.");
+                        }
+                    } else {
+                        casino.addNarration("Invalid command. Type 'bet <amount>' to start.");
+                    }
+                } else if (this.gameState === 'PLAYER_TURN') {
+                    if (action === 'hit') this.hit(casino);
+                    else if (action === 'stand') this.stand(casino);
+                    else casino.addNarration("Invalid command. Type 'hit' or 'stand'.");
+                }
+            }
+
+            startHand(casino) {
+                this.createDeck();
+                this.playerHand = [this.deck.pop(), this.deck.pop()];
+                this.dealerHand = [this.deck.pop(), this.deck.pop()];
+                
+                const playerTotal = this.calculateHandValue(this.playerHand);
+                casino.addNarration(`You bet $${this.currentBet}.`);
+                casino.addNarration(`Your hand: ${this.playerHand.map(formatCard).join(', ')} (Total: ${playerTotal})`);
+                casino.addNarration(`Dealer shows: ${formatCard(this.dealerHand[0])}`);
+                
+                if (playerTotal === 21) {
+                    casino.addNarration("Blackjack! You win!");
+                    const winnings = Math.floor(this.currentBet * 1.5);
+                    casino.playerMoney += this.currentBet + winnings;
+                    casino.sessionWins++;
+                    this.gameState = 'HAND_OVER';
+                } else {
+                    this.gameState = 'PLAYER_TURN';
+                    casino.addNarration("Your turn. Type 'hit' or 'stand'.");
+                }
+            }
+
+            hit(casino) {
+                this.playerHand.push(this.deck.pop());
+                const playerTotal = this.calculateHandValue(this.playerHand);
+                casino.addNarration(`You hit. Your hand: ${this.playerHand.map(formatCard).join(', ')} (Total: ${playerTotal})`);
+                if (playerTotal > 21) {
+                    casino.addNarration("You bust! You lose.");
+                    casino.sessionLosses++;
+                    this.gameState = 'HAND_OVER';
+                }
+            }
+
+            stand(casino) {
+                casino.addNarration("You stand. Dealer's turn.");
+                this.gameState = 'DEALER_TURN';
+                this.dealerPlay(casino);
+            }
+
+            dealerPlay(casino) {
+                let dealerTotal = this.calculateHandValue(this.dealerHand);
+                casino.addNarration(`Dealer flips their hidden card. Hand: ${this.dealerHand.map(formatCard).join(', ')} (Total: ${dealerTotal})`);
+                
+                while (dealerTotal < 17) {
+                    this.dealerHand.push(this.deck.pop());
+                    dealerTotal = this.calculateHandValue(this.dealerHand);
+                    casino.addNarration(`Dealer hits. New hand: ${this.dealerHand.map(formatCard).join(', ')} (Total: ${dealerTotal})`);
+                }
+                this.determineWinner(casino, dealerTotal);
+            }
+
+            determineWinner(casino, dealerTotal) {
+                const playerTotal = this.calculateHandValue(this.playerHand);
+                casino.addNarration(`Your final total: ${playerTotal}. Dealer's final total: ${dealerTotal}.`);
+
+                if (dealerTotal > 21) {
+                    casino.addNarration("Dealer busts! You win!");
+                    casino.playerMoney += this.currentBet * 2;
+                    casino.sessionWins++;
+                } else if (dealerTotal > playerTotal) {
+                    casino.addNarration("Dealer wins.");
+                    casino.sessionLosses++;
+                } else if (playerTotal > dealerTotal) {
+                    casino.addNarration("You win!");
+                    casino.playerMoney += this.currentBet * 2;
+                    casino.sessionWins++;
+                } else {
+                    casino.addNarration("It's a push. Your bet is returned.");
+                    casino.playerMoney += this.currentBet;
+                }
+                this.gameState = 'HAND_OVER';
+            }
+        }
+
+        class SlotsGame {
+            constructor() {
+                this.symbols = ["Cherry", "Lemon", "Lemon", "Orange", "Orange", "Orange", "Bell", "7"];
+            }
+
+            getInitialNarration() {
+                return ["Welcome to Slots!", "Type 'spin <amount>' to play."];
+            }
+
+            processCommand(command, casino) {
+                const parts = command.toLowerCase().split(' ');
+                const action = parts[0];
+
+                if (action === 'help') {
+                    casino.addNarration("Command: 'spin <amount>'. Payouts: 3x7=300x, 3xBell=75x, 3xOrange=22x, 3xCherry=15x, 2xCherry=7x, 1xCherry=3x");
+                    return;
+                }
+
+                if (action === 'spin' && parts.length > 1 && !isNaN(parts[1])) {
+                    const amount = parseInt(parts[1]);
+                    if (amount > 0 && amount <= casino.playerMoney) {
+                        casino.playerMoney -= amount;
+                        const result = [SECURE_RNG.choice(this.symbols), SECURE_RNG.choice(this.symbols), SECURE_RNG.choice(this.symbols)];
+                        const winnings = this.calculateWinnings(result, amount);
+
+                        casino.addNarration(`You bet $${amount}. The reels spin...`);
+                        casino.addNarration(`Result: [ ${result.join(' ] - [ ')} ]`);
+
+                        if (winnings > 0) {
+                            casino.playerMoney += winnings;
+                            casino.sessionWins++;
+                            casino.addNarration(`Congratulations! You win $${winnings}!`);
+                        } else {
+                            casino.sessionLosses++;
+                            casino.addNarration("Sorry, not a winning spin.");
+                        }
+                    } else {
+                        casino.addNarration("Invalid bet amount.");
+                    }
+                } else {
+                    casino.addNarration("Invalid command. Type 'spin <amount>'.");
+                }
+            }
+
+            calculateWinnings(result, bet) {
+                if (result[0] === '7' && result[1] === '7' && result[2] === '7') return Math.floor(bet * 300);
+                if (result[0] === 'Bell' && result[1] === 'Bell' && result[2] === 'Bell') return Math.floor(bet * 75);
+                if (result[0] === 'Orange' && result[1] === 'Orange' && result[2] === 'Orange') return Math.floor(bet * 22);
+                if (result[0] === 'Cherry' && result[1] === 'Cherry' && result[2] === 'Cherry') return Math.floor(bet * 15);
+                if (result[0] === 'Cherry' && result[1] === 'Cherry') return Math.floor(bet * 7);
+                if (result[0] === 'Cherry') return Math.floor(bet * 3);
+                return 0;
+            }
+        }
+
+        class RouletteGame {
+            constructor() {
+                this.numbers = Array.from({ length: 37 }, (_, i) => i);
+                this.colors = {0: "Green"};
+                const redNumbers = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36];
+                for (let i = 1; i <= 36; i++) {
+                    this.colors[i] = redNumbers.includes(i) ? "Red" : "Black";
+                }
+                this.bets = {};
+                this.gameState = 'BETTING';
+            }
+
+            getInitialNarration() {
+                return ["Welcome to European Roulette.", "Place bets with 'bet <amount> on <target>'. Type 'spin' when ready."];
+            }
+
+            processCommand(command, casino) {
+                const parts = command.toLowerCase().split(' ');
+                const action = parts[0];
+
+                if (action === 'help') {
+                    casino.addNarration("Commands: 'bet <amount> on <target>', 'spin', 'clearbets'");
+                    casino.addNarration("Targets: a number (0-36), red, black, odd, even, low, high, or '<color> <number>'.");
+                    return;
+                }
+
+                if (this.gameState === 'BETTING') {
+                    if (action === 'bet' && parts.length >= 4 && parts[2] === 'on') {
+                        const amount = parseInt(parts[1]);
+                        const targetStr = parts.slice(3).join(' ');
+
+                        if (!isNaN(amount) && amount > 0 && amount <= casino.playerMoney) {
+                            if (this.isValidTarget(targetStr, casino)) {
+                                casino.playerMoney -= amount;
+                                this.bets[targetStr] = (this.bets[targetStr] || 0) + amount;
+                                casino.addNarration(`Bet confirmed: $${amount} on ${targetStr}.`);
+                            }
+                        } else {
+                            casino.addNarration("Invalid bet amount.");
+                        }
+                    } else if (action === 'spin') {
+                        if (Object.keys(this.bets).length === 0) {
+                            casino.addNarration("You must place a bet before spinning.");
+                        } else {
+                            this.gameState = 'SPINNING';
+                            this.spinWheel(casino);
+                        }
+                    } else if (action === 'clearbets') {
+                        const totalRefund = Object.values(this.bets).reduce((a, b) => a + b, 0);
+                        casino.playerMoney += totalRefund;
+                        this.bets = {};
+                        casino.addNarration("All bets cleared and refunded.");
+                    } else {
+                        casino.addNarration("Invalid command while betting.");
+                    }
+                } else {
+                    casino.addNarration("The wheel is spinning! Wait for the result.");
+                }
+            }
+            
+            isValidTarget(target, casino) {
+                const parts = target.split(' ');
+                if (parts.length === 1) {
+                    const num = parseInt(parts[0]);
+                    if (!isNaN(num) && num >= 0 && num <= 36) return true;
+                    if (['red', 'black', 'odd', 'even', 'low', 'high'].includes(parts[0])) return true;
+                } else if (parts.length === 2) {
+                    const [color, numStr] = parts;
+                    const num = parseInt(numStr);
+                    if (['red', 'black'].includes(color) && !isNaN(num) && num > 0 && num <= 36) {
+                        if (this.colors[num].toLowerCase() === color) return true;
+                        else {
+                            casino.addNarration(`Invalid bet: ${num} is not ${color}.`);
+                            return false;
+                        }
+                    }
+                }
+                casino.addNarration(`Invalid bet target: ${target}`);
+                return false;
+            }
+
+            spinWheel(casino) {
+                casino.addNarration("No more bets! The wheel is spinning...", true, 500);
+                setTimeout(() => {
+                    const winningNumber = SECURE_RNG.choice(this.numbers);
+                    const winningColor = this.colors[winningNumber];
+                    
+                    casino.addNarration(`The ball lands on... ${winningNumber} ${winningColor}!`);
+
+                    setTimeout(() => {
+                        let totalWinnings = 0;
+                        const totalBet = Object.values(this.bets).reduce((a, b) => a + b, 0);
+
+                        for (const [target, amount] of Object.entries(this.bets)) {
+                            let payout = 0;
+                            const targetParts = target.split(' ');
+                            let win = false;
+
+                            if (targetParts.length === 2) {
+                                if (winningColor.toLowerCase() === targetParts[0] && winningNumber == targetParts[1]) {
+                                    win = true; payout = amount * 69;
+                                }
+                            } else if (!isNaN(target) && parseInt(target) === winningNumber) {
+                                win = true; payout = amount * 35;
+                            } else if (
+                                (target === 'red' && winningColor === 'Red') ||
+                                (target === 'black' && winningColor === 'Black') ||
+                                (target === 'odd' && winningNumber % 2 !== 0 && winningNumber !== 0) ||
+                                (target === 'even' && winningNumber % 2 === 0 && winningNumber !== 0) ||
+                                (target === 'low' && winningNumber >= 1 && winningNumber <= 18) ||
+                                (target === 'high' && winningNumber >= 19 && winningNumber <= 36)
+                            ) {
+                                win = true; payout = amount;
+                            }
+
+                            if (win) {
+                                const winningsThisBet = amount + payout;
+                                casino.addNarration(`Your $${amount} bet on ${target} won! Returned: $${winningsThisBet}.`);
+                                totalWinnings += winningsThisBet;
+                            }
+                        }
+
+                        if (totalWinnings > 0) {
+                            casino.playerMoney += totalWinnings;
+                            if (totalWinnings > totalBet) casino.sessionWins++;
+                            else if (totalWinnings < totalBet) casino.sessionLosses++;
+                        } else {
+                            casino.addNarration("None of your bets won.");
+                            casino.sessionLosses++;
+                        }
+
+                        this.bets = {};
+                        this.gameState = 'BETTING';
+                        casino.addNarration("Place your bets for the next round.");
+                        casino.updateUI();
+                    }, 1000);
+                }, 1500);
+            }
+        }
+
+        // --- Main Casino Controller ---
+        
+        class Casino {
+            constructor() {
+                this.playerMoney = 5000;
+                this.sessionWins = 0;
+                this.sessionLosses = 0;
+                this.narrationEnabled = true;
+
+                this.games = {
+                    poker: new PokerGame(),
+                    blackjack: new BlackjackGame(),
+                    slots: new SlotsGame(),
+                    roulette: new RouletteGame()
+                };
+                this.activeGameKey = 'blackjack';
+
+                this.narrationLogEl = document.getElementById('narration-log');
+                this.commandInputEl = document.getElementById('commandInput');
+                this.moneyEl = document.getElementById('money');
+                this.winsEl = document.getElementById('wins');
+                this.lossesEl = document.getElementById('losses');
+                this.tabs = document.querySelectorAll('#tabs button');
+                this.narratorToggleEl = document.getElementById('narratorToggle');
+
+                this.setupEventListeners();
+                this.initGame();
+            }
+
+            initGame() {
+                this.clearNarration();
+                const initialLines = this.games[this.activeGameKey].getInitialNarration();
+                initialLines.forEach(line => this.addNarration(line, false));
+                this.updateUI();
+            }
+
+            setupEventListeners() {
+                this.commandInputEl.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        const command = this.commandInputEl.value.trim();
+                        if (command) {
+                            this.addNarration(`> ${command}`, false);
+                            
+                            const cmd_parts = command.toLowerCase().split(' ');
+                            if (cmd_parts[0] === 'narrate') {
+                                this.toggleNarration(cmd_parts[1]);
+                            } else {
+                                this.games[this.activeGameKey].processCommand(command, this);
+                            }
+                            this.updateUI();
+                        }
+                        this.commandInputEl.value = '';
+                    }
+                });
+
+                this.tabs.forEach(tab => {
+                    tab.addEventListener('click', () => {
+                        this.activeGameKey = tab.dataset.game;
+                        this.tabs.forEach(t => t.classList.replace('tab-active', 'tab-inactive'));
+                        tab.classList.replace('tab-inactive', 'tab-active');
+                        this.initGame();
+                    });
+                });
+                
+                this.narratorToggleEl.addEventListener('change', (e) => {
+                    this.toggleNarration(e.target.checked ? 'on' : 'off');
+                });
+            }
+
+            toggleNarration(state) {
+                 if (state === 'on') {
+                    this.narrationEnabled = true;
+                    this.addNarration("Narration enabled.");
+                 } else if (state === 'off') {
+                    this.narrationEnabled = false;
+                    this.narrationLogEl.insertAdjacentHTML('afterbegin', `<p>Narration disabled.</p>`);
+                 } else {
+                     this.addNarration("Usage: narrate <on|off>");
+                 }
+                 this.narratorToggleEl.checked = this.narrationEnabled;
+            }
+
+            addNarration(text, speak = true, delay = 0) {
+                 setTimeout(() => {
+                    const p = document.createElement('p');
+                    p.textContent = text;
+                    this.narrationLogEl.insertBefore(p, this.narrationLogEl.firstChild);
+
+                    if (speak && this.narrationEnabled && 'speechSynthesis' in window) {
+                        const utterance = new SpeechSynthesisUtterance(text);
+                        speechSynthesis.speak(utterance);
+                    }
+                     this.updateUI();
+                 }, delay);
+            }
+
+            clearNarration() {
+                this.narrationLogEl.innerHTML = '';
+            }
+
+            updateUI() {
+                this.moneyEl.textContent = `$${this.playerMoney}`;
+                this.winsEl.textContent = this.sessionWins;
+                this.lossesEl.textContent = this.sessionLosses;
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const casinoApp = new Casino();
+        });
+
+    </script>
+</body>
+</html>
